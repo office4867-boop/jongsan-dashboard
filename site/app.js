@@ -1,0 +1,285 @@
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const fmt = (v, d = 0) => (v === null || v === undefined || isNaN(v) ? "-" : Number(v).toLocaleString("ko-KR", { maximumFractionDigits: d, minimumFractionDigits: d }));
+const pct = (v, d = 2) => (v === null || v === undefined || isNaN(v) ? "-" : (v >= 0 ? "+" : "") + (v * 100).toFixed(d) + "%");
+const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+/* 공개판(GitHub Pages): 서버 대신 미리 내보낸 data/*.json 을 읽음 */
+const STATIC = !!window.JONGSAN_STATIC;
+let SIDX = null;
+async function getJSON(p) {
+  const r = await fetch(p, { cache: "no-store" });
+  if (!r.ok) throw new Error(r.status === 404 ? "공개판에 없는 자료예요(후보군 종목·최근 기준일만 담겨 있어요)" : r.statusText);
+  return r.json();
+}
+async function staticApi(path) {
+  const u = new URL(path, location.href), q = Object.fromEntries(u.searchParams), p = u.pathname.split("/").pop();
+  SIDX = SIDX || await getJSON("./data/index.json");
+  if (p === "watchlist") return getJSON(`./data/watch/${q.date || SIDX.latest}.json`);
+  if (p === "chart") {
+    const ch = await getJSON(`./data/chart/${q.code}.json`);
+    const rows = ch.bars.rows.filter((r) => !q.date || r[0].replace(/-/g, "") <= q.date).slice(-160);
+    const w = WATCH && WATCH.rows.find((x) => x.code === q.code);
+    return { ...ch, bars: { ...ch.bars, rows }, cycle: { lines: (w && w.lines) || {} } };
+  }
+  if (p === "suggest") {
+    const k = (q.q || "").replace(/\s/g, "").toLowerCase();
+    return k ? Object.entries(SIDX.names).filter(([, n]) => n.replace(/\s/g, "").toLowerCase().includes(k)).slice(0, 10).map(([code, name]) => ({ code, name })) : [];
+  }
+  if (p === "journal") {
+    const s = (q.q || "").trim(), hit = Object.entries(SIDX.names).find(([c, n]) => c === s || n === s);
+    if (!hit) throw new Error(`공개판에는 후보군 종목만 있어요: ${s}`);
+    const j = await getJSON(`./data/journal/${hit[0]}.json`);
+    const days = { "1m": 31, "3m": 92, "6m": 183 }[q.period];
+    if (!days) return j;
+    const e = new Date(j.end.slice(0, 4), j.end.slice(4, 6) - 1, j.end.slice(6));
+    const st = new Date(e - days * 864e5), start = st.toISOString().slice(0, 10), view = new Date(st - 30 * 864e5).toISOString().slice(0, 10);
+    const trades = j.trades.filter((t) => t.date >= start);
+    const summary = [...new Set(trades.map((t) => t.tech))].map((tech) => {
+      const r = trades.filter((t) => t.tech === tech).map((t) => t.ret);
+      return { tech, n: r.length, avg: r.reduce((a, b) => a + b, 0) / r.length, win: r.filter((x) => x > 0).length / r.length, worst: Math.min(...r), total: r.reduce((a, b) => a + b, 0) };
+    });
+    return { ...j, start: start.replace(/-/g, ""), trades, summary, setups: j.setups.filter((x) => x.arm >= start), bars: { ...j.bars, rows: j.bars.rows.filter((r) => r[0] >= view) } };
+  }
+  throw new Error("공개판에서는 5분봉을 볼 수 없어요");
+}
+
+async function api(path) {
+  if (STATIC) return staticApi(path);
+  const r = await fetch(path, { cache: "no-store" });
+  const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+const LINE_LABEL = { K3: "K3 15일선", K3_add: "K3 추매선", K4: "K4 20일선", K5_2: "K5-2 엔벨 하단", SR_R1: "SR R1", SR_R2: "SR R2", K2p: "K2+ 0.5선" };
+const LINE_COLOR = { K3: "#4ed6a4", K3_add: "#4ed6a4", K4: "#c58cff", K5_2: "#8a98a3", SR_R1: "#ff8ad8", SR_R2: "#ff8ad8", K2p: "#4fd1ff" };
+
+/* ------------------------------------------------------------ 차트(SVG) */
+function drawChart(el, bars, opt = {}) {
+  const W = el.clientWidth || 800, H = el.clientHeight || 300;
+  const rows = bars.rows; const c = Object.fromEntries(bars.cols.map((k, i) => [k, i]));
+  if (!rows.length) { el.innerHTML = '<div class="empty">자료 없음</div>'; return; }
+  const padL = 8, padR = 70, padT = 18, volH = Math.round(H * 0.18), padB = 20;
+  const ph = H - padT - padB - volH - 6;
+  const n = rows.length, xw = (W - padL - padR) / n;
+  const keys = ["l", "h", ...(opt.lines || [])];
+  let lo = Infinity, hi = -Infinity;
+  rows.forEach((r) => { lo = Math.min(lo, r[c.l]); hi = Math.max(hi, r[c.h]); (opt.lines || []).forEach((k) => { const v = r[c[k]]; if (v != null && v > r[c.l] * 0.6 && v < r[c.h] * 1.6) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }); });
+  (opt.hlines || []).forEach((h) => { if (h.y > lo * 0.7) { lo = Math.min(lo, h.y); hi = Math.max(hi, h.y); } });
+  const logScale = hi / Math.max(lo, 1e-9) > 2.5;  // 큰 폭으로 움직인 구간은 로그 눈금
+  const tf = logScale ? (v) => Math.log(Math.max(v, 1e-9)) : (v) => v;
+  let tlo = tf(lo), thi = tf(hi); const pad = (thi - tlo) * 0.05; tlo -= pad; thi += pad;
+  const y = (v) => padT + (thi - tf(v)) / (thi - tlo) * ph;
+  const inv = logScale ? (t) => Math.exp(t) : (t) => t;
+  const x = (i) => padL + i * xw + xw / 2;
+  const vmax = Math.max(...rows.map((r) => r[c.tv] || 0)) || 1;
+  const vy0 = H - padB, vy = (v) => vy0 - (v / vmax) * volH;
+  let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+  // md 등장일 띠
+  if (opt.mdDays) rows.forEach((r, i) => { if (opt.mdDays.has(r[0])) s += `<rect x="${x(i) - xw / 2}" y="${padT}" width="${xw}" height="${ph}" fill="rgba(244,185,66,.13)"/>`; });
+  // 격자·가격축
+  for (let k = 0; k <= 4; k++) { const v = inv(tlo + (thi - tlo) * k / 4), yy = y(v); s += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="#1e2a33"/><text x="${W - padR + 4}" y="${yy + 4}" fill="#66757f" font-size="10">${fmt(v)}</text>`; }
+  // 날짜축
+  const step = Math.max(1, Math.round(n / 8));
+  for (let i = 0; i < n; i += step) s += `<text x="${x(i)}" y="${H - 5}" fill="#66757f" font-size="10" text-anchor="middle">${rows[i][0].slice(2)}</text>`;
+  // 이평선
+  const lc = { ma3: "#f4b942", ma15: "#4ed6a4", ma20: "#c58cff", env_u: "#8a98a3", env_l: "#8a98a3", ich120: "#b98455" };
+  (opt.lines || []).forEach((k) => {
+    let d = ""; rows.forEach((r, i) => { const v = r[c[k]]; if (v == null) return; d += (d ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); });
+    s += `<path d="${d}" fill="none" stroke="${lc[k] || "#888"}" stroke-width="1.1" ${k.startsWith("env") ? 'stroke-dasharray="4 3"' : ""} opacity=".9"/>`;
+  });
+  // 캔들·거래대금
+  rows.forEach((r, i) => {
+    const up = r[c.c] >= r[c.o], col = up ? "#ff5d64" : "#4f9bff";
+    s += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(r[c.h])}" y2="${y(r[c.l])}" stroke="${col}"/>`;
+    const top = y(Math.max(r[c.o], r[c.c])), bh = Math.max(1, Math.abs(y(r[c.o]) - y(r[c.c])));
+    s += `<rect x="${x(i) - Math.max(1, xw * 0.35)}" y="${top}" width="${Math.max(1.5, xw * 0.7)}" height="${bh}" fill="${col}"/>`;
+    s += `<rect x="${x(i) - Math.max(1, xw * 0.35)}" y="${vy(r[c.tv] || 0)}" width="${Math.max(1.5, xw * 0.7)}" height="${vy0 - vy(r[c.tv] || 0)}" fill="${col}" opacity=".55"/>`;
+  });
+  // 500억 기준선
+  if (500e8 < vmax) s += `<line x1="${padL}" x2="${W - padR}" y1="${vy(500e8)}" y2="${vy(500e8)}" stroke="#ff6b73" stroke-dasharray="3 3" opacity=".7"/><text x="${W - padR + 4}" y="${vy(500e8) + 3}" fill="#ff6b73" font-size="9">500억</text>`;
+  // 주문선
+  (opt.hlines || []).forEach((h) => {
+    const yy = y(h.y); s += `<line x1="${h.full ? padL : x(Math.max(0, n - 12))}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="${h.color}" stroke-width="1.6" ${h.dash ? 'stroke-dasharray="5 3"' : ""}/>`;
+    s += `<text x="${W - padR + 4}" y="${yy - 2}" fill="${h.color}" font-size="10">${esc(h.label)}</text><text x="${W - padR + 4}" y="${yy + 9}" fill="${h.color}" font-size="10">${fmt(h.y)}</text>`;
+  });
+  // 매수·매도 표시
+  const idx = Object.fromEntries(rows.map((r, i) => [r[0], i]));
+  (opt.marks || []).forEach((m) => {
+    const i = idx[m.date]; if (i === undefined) return;
+    if (m.type === "buy") s += `<text x="${x(i)}" y="${y(m.price) + 14}" fill="#ff5d64" font-size="12" text-anchor="middle">▲</text><text x="${x(i)}" y="${y(m.price) + 25}" fill="#ffb3b7" font-size="9" text-anchor="middle">${esc(m.label)}</text>`;
+    else s += `<text x="${x(i)}" y="${y(m.price) - 5}" fill="#4f9bff" font-size="12" text-anchor="middle">▼</text>`;
+  });
+  s += `<text id="tip" x="${padL + 4}" y="12" fill="#91a0aa" font-size="11"></text>`;
+  s += `<rect x="${padL}" y="0" width="${W - padL - padR}" height="${H}" fill="transparent" class="hit"/></svg>`;
+  el.innerHTML = s;
+  const svg = $("svg", el), tip = $("#tip", el);
+  svg.addEventListener("mousemove", (ev) => {
+    const b = svg.getBoundingClientRect(); const px = (ev.clientX - b.left) * (W / b.width);
+    const i = Math.min(n - 1, Math.max(0, Math.floor((px - padL) / xw))); const r = rows[i];
+    const chg = i > 0 ? r[c.c] / rows[i - 1][c.c] - 1 : 0;
+    tip.textContent = `${r[0]}  시 ${fmt(r[c.o])}  고 ${fmt(r[c.h])}  저 ${fmt(r[c.l])}  종 ${fmt(r[c.c])} (${pct(chg)})  대금 ${fmt((r[c.tv] || 0) / 1e8)}억`;
+  });
+}
+
+/* ------------------------------------------------------------ 탭 */
+$$(".tab").forEach((b) => b.addEventListener("click", () => {
+  $$(".tab").forEach((x) => x.classList.toggle("active", x === b));
+  $$(".tab-page").forEach((p) => (p.hidden = p.id !== "tab-" + b.dataset.tab));
+}));
+
+/* ------------------------------------------------------------ 후보군 */
+let WATCH = null, SEL = null;
+async function loadWatch(date, refresh = false) {
+  $("#tab-watch").classList.add("loading"); $("#watchInfo").textContent = refresh ? "새 자료 읽는 중…" : "계산 중…";
+  try {
+    const qs = new URLSearchParams(); if (date) qs.set("date", date); if (refresh) qs.set("refresh", "1");
+    WATCH = await api("/api/watchlist?" + qs);
+    const sel = $("#watchDate");
+    if (refresh) sel.innerHTML = "";
+    if (!sel.options.length) WATCH.md_dates.slice().reverse().forEach((d) => sel.add(new Option(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`, d)));
+    sel.value = WATCH.date;
+    renderWatch();
+  } catch (e) { $("#watchInfo").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $("#tab-watch").classList.remove("loading");
+}
+function lineText(lines) {
+  return Object.entries(lines || {}).map(([k, v]) => `${LINE_LABEL[k] || k} <b>${fmt(v)}</b>`).join(" · ");
+}
+function renderWatch() {
+  const f = $("#watchFilter").value, q = $("#watchSearch").value.trim();
+  const rows = WATCH.rows.filter((r) => (f === "all" || r.todo !== "관찰") && (!q || (r.name + r.group).includes(q)));
+  const act = WATCH.rows.filter((r) => r.todo !== "관찰").length;
+  $("#watchInfo").textContent = `후보군 ${WATCH.n_pool}종목 · 매매 단계 ${act}종목 · 표시 ${rows.length}`;
+  const tierCls = { 시장중심주: "k500", "1등주": "core", "2등주": "", "3등주이하": "" };
+  const gcount = {}, gbest = {};
+  rows.forEach((r) => {
+    gcount[r.group] = (gcount[r.group] || 0) + 1;
+    const g = gbest[r.group] || [9, 0];
+    gbest[r.group] = [Math.min(g[0], r.rank), Math.max(g[1], r.max_tv)];
+  });
+  // 보이는 종목 기준: 테마는 가장 강한 등급 → 최대 거래대금 순, 테마 안은 등급 → 대장 날 수 → 최대 거래대금 순
+  rows.sort((a, b) => gbest[a.group][0] - gbest[b.group][0] || gbest[b.group][1] - gbest[a.group][1] || a.group.localeCompare(b.group)
+    || a.rank - b.rank || b.lead_cnt - a.lead_cnt || b.max_tv - a.max_tv);
+  let prevG = null;
+  $("#watchTable tbody").innerHTML = rows.map((r) => {
+    const head = r.group !== prevG ? `<tr class="ghead"><td colspan="9">${esc(r.group.replace(/^개별:/, "개별 · "))} <span class="lines">${gcount[r.group]}종목</span></td></tr>` : "";
+    prevG = r.group;
+    return head + `
+    <tr class="row ${SEL === r.code ? "sel" : ""}" data-code="${r.code}">
+      <td><b>${esc(r.name)}</b><div class="lines">대장 ${r.lead_cnt}일 · 최근 ${esc(r.last_tier || "-")}${r.in_md_today ? " · 오늘 md" : ""}</div></td>
+      <td><span class="pill ${tierCls[r.best_tier] || ""}">${esc(r.best_tier)}</span> <span class="pill ${r.grade === "핵심" ? "core" : ""}">${esc(r.grade)}</span></td>
+      <td>${r.kind ? `<span class="pill ${r.kind === "500억" ? "k500" : "k150"}">${r.kind}</span>` : ""}</td>
+      <td class="stage">${esc(r.stage)}</td>
+      <td class="todo ${r.todo === "관찰" ? "wait" : ""}">${esc(r.todo)}</td>
+      <td class="lines">${lineText(r.lines)}</td>
+      <td class="num">${fmt(r.close)}</td><td class="num ${cls(r.chg)}">${pct(r.chg, 1)}</td><td class="num">${fmt(r.tv)}억</td>
+    </tr>`;
+  }).join("");
+  $$("#watchTable tr.row").forEach((tr) => tr.addEventListener("click", () => showSide(tr.dataset.code)));
+}
+async function showSide(code) {
+  SEL = code; renderWatch();
+  const r = WATCH.rows.find((x) => x.code === code);
+  const side = $("#watchSide");
+  side.innerHTML = `<h3>${esc(r.name)} <span class="pill ${r.grade === "핵심" ? "core" : ""}">${esc(r.grade)}</span> ${r.kind ? `<span class="pill ${r.kind === "500억" ? "k500" : "k150"}">${r.kind} 셋업</span>` : ""}</h3>
+    <div class="sub">${esc(r.group)} · ${esc(r.zone)} · 셋업 ${esc(r.arm || "-")}${r.tv5 ? ` (5일 ${fmt(r.tv5)}억)` : ""} · 처음 편입 ${esc(r.first)} · 마지막 편입 ${esc(r.last_md)}</div>
+    <div class="stage">${esc(r.stage)} → <span class="todo">${esc(r.todo)}</span></div>
+    <div id="sideChart" class="chart"></div>
+    <div class="order">${Object.entries(r.lines || {}).map(([k, v]) => `<span class="k">${LINE_LABEL[k] || k}</span><b>${fmt(v)}</b><span class="${cls(v / r.close - 1)}">${pct(v / r.close - 1, 1)}</span>`).join("") || '<span class="k">다음 거래일 지정가 없음</span>'}</div>
+    <div style="margin-top:10px"><button class="ghost" id="toJournal">이 종목 매매일지 보기 ↗</button></div>`;
+  $("#toJournal").onclick = () => { $("#jStock").value = r.name; $$(".tab")[1].click(); runJournal(); };
+  try {
+    const ch = await api(`/api/chart?code=${code}&date=${WATCH.date}`);
+    const hl = Object.entries(ch.cycle.lines || {}).map(([k, v]) => ({ y: v, label: LINE_LABEL[k] || k, color: LINE_COLOR[k] || "#ccc", dash: k === "K3_add" }));
+    drawChart($("#sideChart"), ch.bars, { lines: ["ma3", "ma15", "ma20", "env_u", "env_l", "ich120"], hlines: hl, mdDays: new Set(ch.md_days) });
+  } catch (e) { $("#sideChart").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+$("#watchDate").addEventListener("change", (e) => loadWatch(e.target.value));
+$("#watchRefresh").addEventListener("click", () => loadWatch(null, true));
+$("#watchFilter").addEventListener("change", renderWatch);
+$("#watchSearch").addEventListener("input", renderWatch);
+
+/* ------------------------------------------------------------ 매매일지 */
+let JR = null;
+$("#jPeriod").addEventListener("change", () => { const c = $("#jPeriod").value === "custom"; $("#jStart").disabled = !c; $("#jEnd").disabled = !c; });
+$("#jPeriod").dispatchEvent(new Event("change"));
+let sugT = null;
+$("#jStock").addEventListener("input", () => {
+  clearTimeout(sugT); sugT = setTimeout(async () => {
+    try { const s = await api("/api/suggest?q=" + encodeURIComponent($("#jStock").value)); $("#jSuggest").innerHTML = s.map((x) => `<option value="${esc(x.name)}">${x.code}</option>`).join(""); } catch (e) { /* 무시 */ }
+  }, 200);
+});
+$("#journalForm").addEventListener("submit", (e) => { e.preventDefault(); runJournal(); });
+async function runJournal() {
+  const p = $("#jPeriod").value, qs = new URLSearchParams({ q: $("#jStock").value.trim() });
+  if (p === "custom") { if ($("#jStart").value) qs.set("start", $("#jStart").value.replace(/-/g, "")); if ($("#jEnd").value) qs.set("end", $("#jEnd").value.replace(/-/g, "")); }
+  else qs.set("period", p);
+  $("#jInfo").textContent = "자료 받는 중…"; $("#tab-journal").classList.add("loading");
+  try { JR = await api("/api/journal?" + qs); renderJournal(); }
+  catch (e) { $("#jInfo").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $("#tab-journal").classList.remove("loading");
+}
+function renderJournal() {
+  $("#jBody").hidden = false;
+  const tr = JR.trades, s = (x) => `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}`;
+  $("#jInfo").textContent = `${JR.name}(${JR.code}) · ${s(JR.start)} ~ ${s(JR.end)} · 자료: ${JR.src} (첫 봉 ${JR.first_bar})`;
+  const tot = tr.reduce((a, t) => a + t.ret * (t.weight || 1), 0);
+  const win = tr.filter((t) => t.ret > 0).length;
+  const sum = JR.summary.map((g) => `<div class="metric"><div class="t">${esc(g.tech)} · ${g.n}건</div><div class="v ${cls(g.avg)}">${pct(g.avg)}</div><div class="s">승률 ${(g.win * 100).toFixed(0)}% · 최악 ${pct(g.worst, 1)} · 합계 ${pct(g.total, 1)}</div></div>`).join("");
+  $("#jMetrics").innerHTML = `<div class="metric"><div class="t">전체 매매</div><div class="v">${tr.length}건</div><div class="s">승률 ${tr.length ? ((win / tr.length) * 100).toFixed(0) : 0}% · 비중 반영 합계 ${pct(tot, 1)}</div></div>
+    <div class="metric"><div class="t">셋업</div><div class="v">${JR.setups.length}회</div><div class="s">500억 ${JR.setups.filter((x) => x.kind === "500억").length} · 150억 ${JR.setups.filter((x) => x.kind === "150억").length}</div></div>${sum}`;
+  // 차트
+  const marks = [];
+  tr.forEach((t) => { marks.push({ date: t.date, type: "buy", price: t.entry, label: t.tech }); if (t.exit_date) marks.push({ date: t.exit_date, type: "sell", price: t.exit || t.entry }); });
+  drawChart($("#jChart"), JR.bars, { lines: ["ma3", "ma15", "ma20", "env_u", "env_l", "ich120"], marks, mdDays: new Set(JR.md_days) });
+  // 셋업
+  $("#jSetups").innerHTML = JR.setups.length ? `<div class="setup-list">${JR.setups.map((x) => `<div class="s"><span class="pill ${x.kind === "500억" ? "k500" : "k150"}">${x.kind}</span> <b>${x.start} ~ ${x.arm}</b> 5일 거래대금 ${fmt(x.tv5)}억 · ${x.z1 ? "1구간" : "2구간"}에서 시작 · ${x.events.map((e) => `${e.tech} ${e.date.slice(5)} ${fmt(e.px)}`).join(" → ") || "아직 눌림 없음"}${x.reset ? ` · <span class="err">리셋 ${x.reset}</span>` : ""}</div>`).join("")}</div>` : '<div class="empty">이 구간에는 셋업이 없어요.</div>';
+  // 기법 선택
+  const techs = [...new Set(tr.map((t) => t.tech))];
+  $("#jTech").innerHTML = '<option value="">전체</option>' + techs.map((t) => `<option>${t}</option>`).join("");
+  renderJTable();
+}
+function renderJTable() {
+  const f = $("#jTech").value;
+  const asc = $("#jSort").value === "asc";
+  const rows = JR.trades.filter((t) => !f || t.tech === f).slice()
+    .sort((a, b) => (asc ? 1 : -1) * (a.date.localeCompare(b.date) || a.tech.localeCompare(b.tech)));
+  window.JROWS = rows;
+  $("#jTable tbody").innerHTML = rows.map((t, i) => `
+    <tr class="row" data-i="${i}"><td>${t.date}</td><td><b>${esc(t.tech)}</b></td>
+      <td>${t.kind ? `<span class="pill ${t.kind === "500억" ? "k500" : "k150"}">${t.kind}${t.weight < 1 ? "·절반" : ""}</span>` : ""}</td>
+      <td>${esc(t.zone)}</td><td><span class="pill ${t.grade === "핵심" ? "core" : ""}">${esc(t.grade)}</span></td>
+      <td class="num">${fmt(t.entry)}</td><td>${esc(t.exit_date || "")} ${esc(t.reason)}${t.added ? " · 추매" : ""}</td>
+      <td class="num ${cls(t.ret)}"><b>${pct(t.ret)}</b></td><td class="lines">${esc(t.note)}</td></tr>
+    <tr class="detail" data-d="${i}" hidden><td colspan="9"><div class="log">${(t.log || []).map(esc).join(" → ")}</div>
+      ${t.has_min5 ? `<button class="ghost m5" data-i="${i}">5분봉 보기</button>` : '<span class="lines">5분봉 자료 없음(받아 둔 자료는 9~11월 일부 종목)</span>'}</td></tr>`).join("");
+  $$("#jTable tr.row").forEach((r) => r.addEventListener("click", () => { const d = $(`#jTable tr[data-d="${r.dataset.i}"]`); d.hidden = !d.hidden; }));
+  $$("#jTable .m5").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const t = window.JROWS[+b.dataset.i]; showMin5(JR.code, t.date, t); }));
+}
+$("#jTech").addEventListener("change", renderJTable);
+$("#jSort").addEventListener("change", renderJTable);
+async function showMin5(code, date, t) {
+  $("#m5Modal").hidden = false; $("#m5Title").textContent = `5분봉 · ${date} 전후`; $("#m5Chart").innerHTML = '<div class="empty">불러오는 중…</div>';
+  try {
+    const m = await api(`/api/min5?code=${code}&date=${date}`);
+    const rows = m.rows.map((r) => [r[0], r[1], r[2], r[3], r[4], 0]);
+    const hl = t ? [{ y: t.entry, label: t.tech + " 매수", color: "#ff5d64", full: true }] : [];
+    if (t && t.exit) hl.push({ y: t.exit, label: "청산", color: "#4f9bff", dash: true, full: true });
+    drawChart($("#m5Chart"), { cols: ["date", "o", "h", "l", "c", "tv"], rows }, { hlines: hl });
+    $("#m5Title").textContent = `5분봉 · ${m.days.join(", ")}` + (t ? ` · ${t.tech} ${t.date} 매수 ${fmt(t.entry)} → ${t.exit_date || ""} ${t.reason} (${pct(t.ret)})` : "");
+  } catch (e) { $("#m5Chart").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+$("#m5Close").addEventListener("click", () => ($("#m5Modal").hidden = true));
+
+if (STATIC) {
+  // 공개판: 새로고침·긴 기간·직접 입력은 서버가 필요해서 숨김
+  $("#watchRefresh").hidden = true;
+  [...$("#jPeriod").options].forEach((o) => { if (["3y", "5y", "custom"].includes(o.value)) o.remove(); });
+  const sm = $(".brand small"); if (sm) sm.textContent = "공개판 · 시장중심주 사이클";
+  getJSON("./data/index.json").then((x) => { SIDX = x; $(".foot").insertAdjacentText("beforeend", ` 저장본 만든 시각 ${x.built}.`); }).catch(() => {});
+}
+loadWatch();

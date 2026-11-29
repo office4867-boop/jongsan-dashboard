@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>종산 매매 보드</title>
+  <link rel="stylesheet" href="./app.css" />
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">종산</span><span><strong>매매 보드</strong><small>LOCAL · 시장중심주 사이클</small></span></div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="watch">오늘의 후보군</button>
+      <button class="tab" data-tab="journal">종목 매매일지</button>
+    </nav>
+  </header>
+
+  <!-- 탭 1: 후보군 -->
+  <section id="tab-watch" class="tab-page">
+    <div class="toolbar">
+      <label class="field"><span>기준일(이브닝 md)</span><select id="watchDate"></select></label>
+      <label class="field"><span>보기</span>
+        <select id="watchFilter">
+          <option value="active">매매 단계만</option>
+          <option value="all">전체 후보군</option>
+        </select>
+      </label>
+      <label class="field"><span>검색</span><input id="watchSearch" placeholder="종목·테마" /></label>
+      <button class="ghost" id="watchRefresh" type="button" title="새 이브닝 md·가격 DB를 다시 읽어요">자료 새로고침 ↻</button>
+      <div class="note" id="watchInfo"></div>
+    </div>
+    <div class="watch-layout">
+      <div class="table-wrap">
+        <table class="grid" id="watchTable">
+          <thead><tr>
+            <th>종목</th><th>등급(20일 중 최고)</th><th>셋업</th><th>사이클 단계</th><th>다음 거래일 할 일</th><th>지정가</th><th class="num">종가</th><th class="num">등락</th><th class="num">거래대금</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <aside class="side" id="watchSide">
+        <div class="empty">왼쪽에서 종목을 고르면 차트와 주문선이 나와요.</div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 탭 2: 매매일지 -->
+  <section id="tab-journal" class="tab-page" hidden>
+    <form class="toolbar" id="journalForm">
+      <label class="field stock"><span>종목</span><input id="jStock" list="jSuggest" value="에코프로" autocomplete="off" required /><datalist id="jSuggest"></datalist></label>
+      <label class="field"><span>기간</span>
+        <select id="jPeriod">
+          <option value="1m">최근 1개월</option><option value="3m">최근 3개월</option><option value="6m">최근 6개월</option>
+          <option value="1y" selected>최근 1년</option><option value="3y">최근 3년</option><option value="5y">최근 5년</option>
+          <option value="custom">직접 입력</option>
+        </select>
+      </label>
+      <label class="field date"><span>시작</span><input id="jStart" placeholder="20230101" inputmode="numeric" /></label>
+      <label class="field date"><span>종료</span><input id="jEnd" placeholder="최신" inputmode="numeric" /></label>
+      <button class="primary" type="submit">일지 만들기 ↗</button>
+      <div class="note" id="jInfo"></div>
+    </form>
+    <div id="jBody" hidden>
+      <div class="metrics" id="jMetrics"></div>
+      <div class="card"><div class="card-head"><h3>일봉 차트</h3><div class="legend">
+        <i class="lg ma3"></i>3일선 <i class="lg ma15"></i>15일선 <i class="lg ma20"></i>20일선 <i class="lg env"></i>엔벨 상·하단 <i class="lg ich"></i>일목120 <i class="lg md"></i>md 등장일 <b class="mk buy">▲</b>매수 <b class="mk sell">▼</b>매도
+      </div></div><div id="jChart" class="chart big"></div></div>
+      <div class="card"><div class="card-head"><h3>셋업(엔벨 상단 위 5연속) 기록</h3></div><div id="jSetups"></div></div>
+      <div class="card"><div class="card-head"><h3>매매일지</h3>
+        <div style="display:flex;gap:10px"><label class="field inline"><span>기법</span><select id="jTech"><option value="">전체</option></select></label>
+        <label class="field inline"><span>정렬</span><select id="jSort"><option value="desc">최신 날짜부터</option><option value="asc">오래된 날짜부터</option></select></label></div></div>
+        <div class="table-wrap"><table class="grid" id="jTable"><thead><tr>
+          <th>매수일</th><th>기법</th><th>셋업</th><th>구간</th><th>등급</th><th class="num">매수가</th><th>청산</th><th class="num">수익</th><th>근거</th>
+        </tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">계산 규칙: 종산 강의 조건(셋업 = 상한가·세력봉 뒤 엔벨 상단 위 종가 5연속, 500억/150억 구분). 비용 왕복 0.25% 반영. 투자 판단의 참고 자료예요.</footer>
+</div>
+<div class="modal" id="m5Modal" hidden><div class="modal-box"><div class="card-head"><h3 id="m5Title">5분봉</h3><button class="ghost" id="m5Close">닫기 ✕</button></div><div id="m5Chart" class="chart"></div></div></div>
+<script>window.JONGSAN_STATIC = true;</script>
+<script src="./app.js"></script>
+</body>
+</html>
