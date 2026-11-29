@@ -21,9 +21,11 @@ async function staticApi(path) {
   if (p === "chart") {
     const ch = await getJSON(`./data/chart/${q.code}.json`);
     const rows = ch.bars.rows.filter((r) => !q.date || r[0].replace(/-/g, "") <= q.date).slice(-160);
-    const w = WATCH && WATCH.rows.find((x) => x.code === q.code);
+    const w = (WATCH && WATCH.rows.find((x) => x.code === q.code)) || (HALL && (HALL.rows.find((x) => x.code === q.code) || {}).now);
     return { ...ch, bars: { ...ch.bars, rows }, cycle: { lines: (w && w.lines) || {} } };
   }
+  if (p === "hall") return getJSON("./data/hall.json");
+  if (p === "methods") return getJSON("./data/methods.json");
   if (p === "suggest") {
     const k = (q.q || "").replace(/\s/g, "").toLowerCase();
     return k ? Object.entries(SIDX.names).filter(([, n]) => n.replace(/\s/g, "").toLowerCase().includes(k)).slice(0, 10).map(([code, name]) => ({ code, name })) : [];
@@ -54,8 +56,8 @@ async function api(path) {
   return j;
 }
 
-const LINE_LABEL = { K3: "K3 15일선", K3_add: "K3 추매선", K4: "K4 20일선", K5_2: "K5-2 엔벨 하단", SR_R1: "SR R1", SR_R2: "SR R2", K2p: "K2+ 0.5선" };
-const LINE_COLOR = { K3: "#4ed6a4", K3_add: "#4ed6a4", K4: "#c58cff", K5_2: "#8a98a3", SR_R1: "#ff8ad8", SR_R2: "#ff8ad8", K2p: "#4fd1ff" };
+const LINE_LABEL = { K2: "K2 0.5선(대장)", K3: "K3 15일선", K3_add: "K3 추매선", K3_stop: "K3 손절선(-5%)", K4: "K4 20일선", K5_2: "K5-2 엔벨 하단", SR_R1: "SR R1", SR_R2: "SR R2", K2p: "K2+ 0.5선" };
+const LINE_COLOR = { K2: "#ffb347", K3: "#4ed6a4", K3_add: "#4ed6a4", K3_stop: "#ff6b73", K4: "#c58cff", K5_2: "#8a98a3", SR_R1: "#ff8ad8", SR_R2: "#ff8ad8", K2p: "#4fd1ff" };
 
 /* ------------------------------------------------------------ 차트(SVG) */
 function drawChart(el, bars, opt = {}) {
@@ -173,7 +175,7 @@ function renderWatch() {
       <td><b>${esc(r.name)}</b><div class="lines">대장 ${r.lead_cnt}일 · 최근 ${esc(r.last_tier || "-")}${r.in_md_today ? " · 오늘 md" : ""}</div></td>
       <td><span class="pill ${tierCls[r.best_tier] || ""}">${esc(r.best_tier)}</span> <span class="pill ${r.grade === "핵심" ? "core" : ""}">${esc(r.grade)}</span></td>
       <td>${r.kind ? `<span class="pill ${r.kind === "500억" ? "k500" : "k150"}">${r.kind}</span>` : ""}</td>
-      <td class="stage">${esc(r.stage)}</td>
+      <td class="stage">${r.leader ? '<span class="pill k500">대장 모드</span> ' : ""}${esc(r.stage)}</td>
       <td class="todo ${r.todo === "관찰" ? "wait" : ""}">${esc(r.todo)}</td>
       <td class="lines">${lineText(r.lines)}</td>
       <td class="num">${fmt(r.close)}</td><td class="num ${cls(r.chg)}">${pct(r.chg, 1)}</td><td class="num">${fmt(r.tv)}억</td>
@@ -252,7 +254,7 @@ function renderJTable() {
   $("#jTable tbody").innerHTML = rows.map((t, i) => `
     <tr class="row" data-i="${i}"><td>${t.date}</td><td><b>${esc(t.tech)}</b></td>
       <td>${t.kind ? `<span class="pill ${t.kind === "500억" ? "k500" : "k150"}">${t.kind}${t.weight < 1 ? "·절반" : ""}</span>` : ""}</td>
-      <td>${esc(t.zone)}</td><td><span class="pill ${t.grade === "핵심" ? "core" : ""}">${esc(t.grade)}</span></td>
+      <td>${esc(t.zone)}</td><td><span class="pill ${t.grade === "핵심" ? "core" : ""}">${esc(t.grade)}</span>${t.leader ? ' <span class="pill k500">대장</span>' : ""}</td>
       <td class="num">${fmt(t.entry)}</td><td>${esc(t.exit_date || "")} ${esc(t.reason)}${t.added ? " · 추매" : ""}</td>
       <td class="num ${cls(t.ret)}"><b>${pct(t.ret)}</b></td><td class="lines">${esc(t.note)}</td></tr>
     <tr class="detail" data-d="${i}" hidden><td colspan="9"><div class="log">${(t.log || []).map(esc).join(" → ")}</div>
@@ -282,4 +284,67 @@ if (STATIC) {
   const sm = $(".brand small"); if (sm) sm.textContent = "공개판 · 시장중심주 사이클";
   getJSON("./data/index.json").then((x) => { SIDX = x; $(".foot").insertAdjacentText("beforeend", ` 저장본 만든 시각 ${x.built}.`); }).catch(() => {});
 }
+/* ------------------------------------------------------------ 명예의 전당 */
+let HALL = null;
+async function loadHall() {
+  if (HALL) return;
+  $("#hallInfo").textContent = "불러오는 중…";
+  try {
+    HALL = await api("/api/hall");
+    const [a, b] = HALL.period, f = (x) => `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}`;
+    $("#hallInfo").textContent = `백테스트 기간 중(${f(a)} ~ ${f(b)}, 추천안) 순이익 기여가 큰 종목 · 전체 순이익 ${fmt(HALL.total / 1e4)}만원 · ${HALL.n_codes}종목 중 ${HALL.rows.length}종목`;
+    $("#hallTable tbody").innerHTML = HALL.rows.map((r, i) => `
+      <tr class="row" data-i="${i}"><td>${i + 1}</td><td><b>${esc(r.name)}</b><div class="lines">${r.first} ~ ${r.last}</div></td>
+        <td class="num pos"><b>${fmt(r.pnl / 1e4)}만원</b></td><td class="num">${pct(r.share, 1)}</td><td class="num">${r.n}</td>
+        <td class="num">${(r.win * 100).toFixed(0)}%</td><td class="lines">${esc(r.techs)}</td>
+        <td class="stage">${esc(r.now.stage || "-")}</td><td class="todo ${r.now.todo === "관찰" ? "wait" : ""}">${esc(r.now.todo || "")}</td></tr>`).join("");
+    $$("#hallTable tr.row").forEach((tr) => tr.addEventListener("click", () => showHall(+tr.dataset.i)));
+  } catch (e) { $("#hallInfo").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function showHall(i) {
+  const r = HALL.rows[i];
+  $$("#hallTable tr.row").forEach((tr) => tr.classList.toggle("sel", +tr.dataset.i === i));
+  $("#hallSide").innerHTML = `<h3>${esc(r.name)} <span class="pill core">명예의 전당 #${i + 1}</span></h3>
+    <div class="sub">백테스트 기간 중 순이익 ${fmt(r.pnl / 1e4)}만원(전체의 ${pct(r.share, 1)}) · ${r.n}건 · 승률 ${(r.win * 100).toFixed(0)}% · 최고 매매 ${pct(r.best)}</div>
+    <div class="stage">지금: ${esc(r.now.stage || "-")} → <span class="todo">${esc(r.now.todo || "")}</span> <span class="lines">(${esc(r.now.last_date || "")} 종가 ${fmt(r.now.close)}, ${pct(r.now.chg, 1)})</span></div>
+    <div id="hallChart" class="chart"></div>
+    <div class="order">${Object.entries(r.now.lines || {}).map(([k, v]) => `<span class="k">${LINE_LABEL[k] || k}</span><b>${fmt(v)}</b><span class="${cls(v / r.now.close - 1)}">${pct(v / r.now.close - 1, 1)}</span>`).join("") || '<span class="k">다음 거래일 지정가 없음</span>'}</div>
+    <div class="log" style="margin-top:10px"><b>백테스트 기간 중 대표 매매</b><br>${r.top_trades.map((t) => `${t.date} → ${t.exit} ${esc(t.tech)} ${pct(t.ret)} (${fmt(t.pnl / 1e4)}만원)`).join("<br>")}</div>
+    <div style="margin-top:10px"><button class="ghost" id="hallJournal">매매일지로 보기 ↗</button></div>`;
+  $("#hallJournal").onclick = () => { $("#jStock").value = r.name; $("#jPeriod").value = STATIC ? "1y" : "3y"; $("#jPeriod").dispatchEvent(new Event("change")); $$(".tab")[1].click(); runJournal(); };
+  try {
+    const ch = await api(`/api/chart?code=${r.code}`);
+    const hl = Object.entries(ch.cycle.lines || {}).map(([k, v]) => ({ y: v, label: LINE_LABEL[k] || k, color: LINE_COLOR[k] || "#ccc", dash: k.endsWith("stop") || k === "K3_add" }));
+    drawChart($("#hallChart"), ch.bars, { lines: ["ma3", "ma15", "ma20", "env_u", "env_l", "ich120"], hlines: hl, mdDays: new Set(ch.md_days) });
+  } catch (e) { $("#hallChart").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+$$(".tab")[2].addEventListener("click", loadHall);
+
+/* ------------------------------------------------------------ 매매법 */
+let METH = null;
+async function loadMethods() {
+  if (!METH) {
+    try { METH = await api("/api/methods"); } catch (e) { $("#mCards").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  }
+  $("#mCommon tbody").innerHTML = METH.common.map((c) => `<tr><td style="white-space:nowrap"><b>${esc(c.item)}</b></td><td>${esc(c.text)}</td></tr>`).join("");
+  const all = $("#mFilter").value === "all";
+  const stCls = (s) => (s.startsWith("사용") ? "go" : s.startsWith("조건부") ? "core" : "");
+  $("#mCards").innerHTML = METH.methods.filter((m) => all || !m.status.startsWith("제외")).map((m) => `
+    <div class="card">
+      <div class="card-head"><h3>${esc(m.tech)} <span class="pill ${stCls(m.status)}">${esc(m.status)}</span></h3>
+        <span class="lines">${esc(m.chapter)} · 1강 구간 ${esc(m.zone)}</span></div>
+      <div class="lines" style="margin-bottom:8px"><b>대상</b> ${esc(m.target)}</div>
+      <div class="table-wrap"><table class="grid">
+        <thead><tr><th style="width:110px"></th><th>추천안(검증 반영)</th><th>강의 원문</th></tr></thead>
+        <tbody>
+          <tr><td><b>매수</b></td><td>${esc(m.buy_rec)}</td><td class="lines">${esc(m.buy_lec)}</td></tr>
+          <tr><td><b>추가매수</b></td><td>${esc(m.add_rec)}</td><td class="lines">${esc(m.add_lec)}</td></tr>
+          <tr><td><b>매도·청산</b></td><td>${esc(m.sell_rec)}</td><td class="lines">${esc(m.sell_lec)}</td></tr>
+        </tbody></table></div>
+      <div class="lines" style="margin-top:8px"><b>근거</b> ${esc(m.evidence)}</div>
+    </div>`).join("");
+}
+$$(".tab")[3].addEventListener("click", loadMethods);
+$("#mFilter").addEventListener("change", loadMethods);
+
 loadWatch();

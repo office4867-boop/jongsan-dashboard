@@ -14,6 +14,8 @@
     <nav class="tabs">
       <button class="tab active" data-tab="watch">오늘의 후보군</button>
       <button class="tab" data-tab="journal">종목 매매일지</button>
+      <button class="tab" data-tab="hall">명예의 전당</button>
+      <button class="tab" data-tab="methods">매매법</button>
     </nav>
   </header>
 
@@ -76,6 +78,30 @@
         </tr></thead><tbody></tbody></table></div>
       </div>
     </div>
+  </section>
+
+  <!-- 탭 3: 명예의 전당 -->
+  <section id="tab-hall" class="tab-page" hidden>
+    <div class="toolbar"><div><b>명예의 전당</b> <span class="note" style="margin-left:8px" id="hallInfo"></span></div></div>
+    <div class="watch-layout">
+      <div class="table-wrap">
+        <table class="grid" id="hallTable"><thead><tr>
+          <th>#</th><th>종목</th><th class="num">순이익 기여</th><th class="num">비중</th><th class="num">매매</th><th class="num">승률</th><th>기법</th><th>지금 사이클 단계</th><th>다음 할 일</th>
+        </tr></thead><tbody></tbody></table>
+      </div>
+      <aside class="side" id="hallSide"><div class="empty">종목을 고르면 지금 차트와 백테스트 기간 중 대표 매매가 나와요.</div></aside>
+    </div>
+  </section>
+
+  <!-- 탭 4: 매매법 -->
+  <section id="tab-methods" class="tab-page" hidden>
+    <div class="toolbar">
+      <div><b>종산 매매법</b> <span class="note" style="margin-left:8px">매수 · 추가매수 · 매도(청산) — 추천안(검증 반영)과 강의 원문</span></div>
+      <label class="field inline" style="margin-left:auto"><span>보기</span>
+        <select id="mFilter"><option value="use">사용·참고 기법</option><option value="all">전체(제외 포함)</option></select></label>
+    </div>
+    <div class="card"><div class="card-head"><h3>공통 규칙</h3></div><div class="table-wrap"><table class="grid" id="mCommon"><tbody></tbody></table></div></div>
+    <div id="mCards"></div>
   </section>
 
   <footer class="foot">계산 규칙: 종산 강의 조건(셋업 = 상한가·세력봉 뒤 엔벨 상단 위 종가 5연속, 500억/150억 구분). 비용 왕복 0.25% 반영. 투자 판단의 참고 자료예요.</footer>
