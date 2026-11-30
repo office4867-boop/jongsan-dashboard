@@ -29,6 +29,12 @@
           <option value="all">전체 후보군</option>
         </select>
       </label>
+      <label class="field"><span>순서</span>
+        <select id="watchSort">
+          <option value="prio">매수 순서(백테스트와 같음)</option>
+          <option value="theme">테마별 묶음</option>
+        </select>
+      </label>
       <label class="field"><span>검색</span><input id="watchSearch" placeholder="종목·테마" /></label>
       <button class="ghost" id="watchRefresh" type="button" title="새 이브닝 md·가격 DB를 다시 읽어요">자료 새로고침 ↻</button>
       <div class="note" id="watchInfo"></div>
@@ -37,7 +43,7 @@
       <div class="table-wrap">
         <table class="grid" id="watchTable">
           <thead><tr>
-            <th>종목</th><th>등급(20일 중 최고)</th><th>셋업</th><th>사이클 단계</th><th>다음 거래일 할 일</th><th>지정가</th><th class="num">종가</th><th class="num">등락</th><th class="num">거래대금</th>
+            <th class="num" title="후보군 등급 → 20일 중 최고 이브닝 등급 → 500억 셋업 → 기법(SR·K5-2·K3·무한종베·K2·K1+) 순">순번</th><th>종목</th><th>등급(20일 중 최고)</th><th>셋업</th><th>사이클 단계</th><th>다음 거래일 할 일</th><th>지정가</th><th class="num">종가</th><th class="num">등락</th><th class="num">거래대금</th>
           </tr></thead>
           <tbody></tbody>
         </table>

@@ -166,13 +166,20 @@ function renderWatch() {
   // 보이는 종목 기준: 테마는 가장 강한 등급 → 최대 거래대금 순, 테마 안은 등급 → 대장 날 수 → 최대 거래대금 순
   rows.sort((a, b) => gbest[a.group][0] - gbest[b.group][0] || gbest[b.group][1] - gbest[a.group][1] || a.group.localeCompare(b.group)
     || a.rank - b.rank || b.lead_cnt - a.lead_cnt || b.max_tv - a.max_tv);
+  // 매수 순서: 서버가 붙인 prio_no(백테스트 우선순위) 순, 주문 후보가 없는 종목은 뒤(테마 순 유지)
+  const byPrio = $("#watchSort").value === "prio";
+  if (byPrio) {
+    const pn = (r) => (r.prio_no == null ? 1e9 : r.prio_no);
+    rows.sort((a, b) => pn(a) - pn(b));
+  }
   let prevG = null;
   $("#watchTable tbody").innerHTML = rows.map((r) => {
-    const head = r.group !== prevG ? `<tr class="ghead"><td colspan="9">${esc(r.group.replace(/^개별:/, "개별 · "))} <span class="lines">${gcount[r.group]}종목</span></td></tr>` : "";
+    const head = !byPrio && r.group !== prevG ? `<tr class="ghead"><td colspan="10">${esc(r.group.replace(/^개별:/, "개별 · "))} <span class="lines">${gcount[r.group]}종목</span></td></tr>` : "";
     prevG = r.group;
     return head + `
     <tr class="row ${SEL === r.code ? "sel" : ""}" data-code="${r.code}">
-      <td><b>${esc(r.name)}</b><div class="lines">대장 ${r.lead_cnt}일 · 최근 ${esc(r.last_tier || "-")}${r.in_md_today ? " · 오늘 md" : ""}</div></td>
+      <td class="num">${r.prio_no == null ? "-" : `<b>${r.prio_no}</b><div class="lines">${esc(r.buy_tech || "")}</div>`}</td>
+      <td><b>${esc(r.name)}</b><div class="lines">대장 ${r.lead_cnt}일 · 최근 ${esc(r.last_tier || "-")}${r.in_md_today ? " · 오늘 md" : ""}${byPrio ? ` · ${esc(r.group.replace(/^개별:/, "개별 · "))}` : ""}</div></td>
       <td><span class="pill ${tierCls[r.best_tier] || ""}">${esc(r.best_tier)}</span> <span class="pill ${r.grade === "핵심" ? "core" : ""}">${esc(r.grade)}</span></td>
       <td>${r.kind ? `<span class="pill ${r.kind === "500억" ? "k500" : "k150"}">${r.kind}</span>` : ""}</td>
       <td class="stage">${r.leader ? '<span class="pill k500">대장 모드</span> ' : ""}${esc(r.stage)}</td>
@@ -203,6 +210,7 @@ async function showSide(code) {
 $("#watchDate").addEventListener("change", (e) => loadWatch(e.target.value));
 $("#watchRefresh").addEventListener("click", () => loadWatch(null, true));
 $("#watchFilter").addEventListener("change", renderWatch);
+$("#watchSort").addEventListener("change", renderWatch);
 $("#watchSearch").addEventListener("input", renderWatch);
 
 /* ------------------------------------------------------------ 매매일지 */
