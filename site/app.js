@@ -166,7 +166,7 @@ function renderWatch() {
   // 보이는 종목 기준: 테마는 가장 강한 등급 → 최대 거래대금 순, 테마 안은 등급 → 대장 날 수 → 최대 거래대금 순
   rows.sort((a, b) => gbest[a.group][0] - gbest[b.group][0] || gbest[b.group][1] - gbest[a.group][1] || a.group.localeCompare(b.group)
     || a.rank - b.rank || b.lead_cnt - a.lead_cnt || b.max_tv - a.max_tv);
-  // 매수 순서: 서버가 붙인 prio_no(백테스트 우선순위) 순, 주문 후보가 없는 종목은 뒤(테마 순 유지)
+  // 매수 순서: 서버가 붙인 prio_no(지정가는 가까운 선 먼저, 종가판단은 그 뒤) 순, 주문 후보가 없는 종목은 뒤(테마 순 유지)
   const byPrio = $("#watchSort").value === "prio";
   if (byPrio) {
     const pn = (r) => (r.prio_no == null ? 1e9 : r.prio_no);
