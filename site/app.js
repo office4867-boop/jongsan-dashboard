@@ -25,6 +25,7 @@ async function staticApi(path) {
     return { ...ch, bars: { ...ch.bars, rows }, cycle: { lines: (w && w.lines) || {} } };
   }
   if (p === "hall") return getJSON("./data/hall.json");
+  if (p === "book") return getJSON("./data/book.json");
   if (p === "methods") return getJSON("./data/methods.json");
   if (p === "suggest") {
     const k = (q.q || "").replace(/\s/g, "").toLowerCase();
@@ -174,7 +175,7 @@ function renderWatch() {
   }
   let prevG = null;
   $("#watchTable tbody").innerHTML = rows.map((r) => {
-    const head = !byPrio && r.group !== prevG ? `<tr class="ghead"><td colspan="10">${esc(r.group.replace(/^개별:/, "개별 · "))} <span class="lines">${gcount[r.group]}종목</span></td></tr>` : "";
+    const head = !byPrio && r.group !== prevG ? `<tr class="ghead"><td colspan="11">${esc(r.group.replace(/^개별:/, "개별 · "))} <span class="lines">${gcount[r.group]}종목</span></td></tr>` : "";
     prevG = r.group;
     return head + `
     <tr class="row ${SEL === r.code ? "sel" : ""}" data-code="${r.code}">
@@ -185,6 +186,7 @@ function renderWatch() {
       <td class="stage">${r.leader ? '<span class="pill k500">대장 모드</span> ' : ""}${esc(r.stage)}</td>
       <td class="todo ${r.todo === "관찰" ? "wait" : ""}">${esc(r.todo)}</td>
       <td class="lines">${lineText(r.lines)}</td>
+      <td class="num">${r.buy_weight == null ? "-" : `<b>${(r.buy_weight * 100).toFixed(1)}%</b>${(r.orders || []).length > 1 ? `<div class="lines">${r.orders.map((o) => `${esc(o.tech)} ${(o.weight * 100).toFixed(1)}%`).join(" · ")}</div>` : ""}${r.orders && r.orders[0] && r.orders[0].half ? '<div class="lines">직전 신호 +3%↑ 절반</div>' : ""}`}</td>
       <td class="num">${fmt(r.close)}</td><td class="num ${cls(r.chg)}">${pct(r.chg, 1)}</td><td class="num">${fmt(r.tv)}억</td>
     </tr>`;
   }).join("");
@@ -200,7 +202,7 @@ async function showSide(code) {
     <div id="sideChart" class="chart"></div>
     <div class="order">${Object.entries(r.lines || {}).map(([k, v]) => `<span class="k">${LINE_LABEL[k] || k}</span><b>${fmt(v)}</b><span class="${cls(v / r.close - 1)}">${pct(v / r.close - 1, 1)}</span>`).join("") || '<span class="k">다음 거래일 지정가 없음</span>'}</div>
     <div style="margin-top:10px"><button class="ghost" id="toJournal">이 종목 매매일지 보기 ↗</button></div>`;
-  $("#toJournal").onclick = () => { $("#jStock").value = r.name; $$(".tab")[1].click(); runJournal(); };
+  $("#toJournal").onclick = () => { $("#jStock").value = r.name; $$(".tab")[2].click(); runJournal(); };
   try {
     const ch = await api(`/api/chart?code=${code}&date=${WATCH.date}`);
     const hl = Object.entries(ch.cycle.lines || {}).map(([k, v]) => ({ y: v, label: LINE_LABEL[k] || k, color: LINE_COLOR[k] || "#ccc", dash: k === "K3_add" }));
@@ -319,7 +321,7 @@ async function showHall(i) {
     <div class="order">${Object.entries(r.now.lines || {}).map(([k, v]) => `<span class="k">${LINE_LABEL[k] || k}</span><b>${fmt(v)}</b><span class="${cls(v / r.now.close - 1)}">${pct(v / r.now.close - 1, 1)}</span>`).join("") || '<span class="k">다음 거래일 지정가 없음</span>'}</div>
     <div class="log" style="margin-top:10px"><b>백테스트 기간 중 대표 매매</b><br>${r.top_trades.map((t) => `${t.date} → ${t.exit} ${esc(t.tech)} ${pct(t.ret)} (${fmt(t.pnl / 1e4)}만원)`).join("<br>")}</div>
     <div style="margin-top:10px"><button class="ghost" id="hallJournal">매매일지로 보기 ↗</button></div>`;
-  $("#hallJournal").onclick = () => { $("#jStock").value = r.name; $("#jPeriod").value = STATIC ? "1y" : "3y"; $("#jPeriod").dispatchEvent(new Event("change")); $$(".tab")[1].click(); runJournal(); };
+  $("#hallJournal").onclick = () => { $("#jStock").value = r.name; $("#jPeriod").value = STATIC ? "1y" : "3y"; $("#jPeriod").dispatchEvent(new Event("change")); $$(".tab")[2].click(); runJournal(); };
   try {
     const ch = await api(`/api/chart?code=${r.code}`);
     const hl = Object.entries(ch.cycle.lines || {}).map(([k, v]) => ({ y: v, label: LINE_LABEL[k] || k, color: LINE_COLOR[k] || "#ccc", dash: k.endsWith("stop") || k === "K3_add" }));
@@ -352,7 +354,34 @@ async function loadMethods() {
       <div class="lines" style="margin-top:8px"><b>근거</b> ${esc(m.evidence)}</div>
     </div>`).join("");
 }
-$$(".tab")[3].addEventListener("click", loadMethods);
+$$(".tab")[4].addEventListener("click", loadMethods);
 $("#mFilter").addEventListener("change", loadMethods);
+
+/* ------------------------------------------------------------ 모의 계좌 */
+let BOOK = null;
+const ymd = (d) => (d ? `${d.slice(4, 6)}/${d.slice(6, 8)}` : "-");
+const w1 = (v) => (v == null ? "-" : (v * 100).toFixed(1) + "%");
+async function loadBook() {
+  if (BOOK) return;
+  $("#bookInfo").textContent = "계산 중…(처음엔 1~2분)";
+  try { BOOK = await api("/api/book"); } catch (e) { $("#bookInfo").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  const b = BOOK;
+  $("#bookInfo").textContent = `${ymd(b.start)}~${ymd(b.last)} · ${b.rule}`;
+  $("#bookMetrics").innerHTML = [["평가자산", fmt(b.equity) + "원"], ["수익률", pct(b.ret)], ["현금", fmt(b.cash) + "원"], ["보유", b.hold.length + "종목"],
+    ["마지막 거래일", ymd(b.last)]].map(([k, v]) => `<div class="metric"><div class="t">${k}</div><div class="v ${k === "수익률" ? cls(b.ret) : ""}">${v}</div></div>`).join("");
+  $("#bookTodayHead").textContent = `${ymd(b.last)} 매수 · 매도`;
+  const t = [...b.today.buy, ...b.today.sell];
+  $("#bookToday tbody").innerHTML = t.length ? t.map((e) => `<tr><td><span class="pill ${e.kind === "매수" ? "core" : ""}">${e.kind}</span></td><td><b>${esc(e.name)}</b></td><td>${esc(e.tech)}</td>
+    <td class="num">${fmt(e.entry)}</td><td class="num">${w1(e.weight)}</td><td class="num">${fmt(e.cost)}</td><td class="num ${cls(e.ret)}">${e.kind === "매도" ? pct(e.ret) : "-"}</td><td class="lines">${esc(e.reason || e.order || "")}</td></tr>`).join("")
+    : '<tr><td colspan="8" class="lines">이날 매수·매도 없음</td></tr>';
+  $("#bookHold tbody").innerHTML = b.hold.length ? b.hold.map((h) => `<tr><td><b>${esc(h.name)}</b></td><td>${esc(h.tech)}</td><td>${ymd(h.buy_day)}</td><td class="num">${fmt(h.entry)}</td>
+    <td class="num">${w1(h.weight)}</td><td class="num">${fmt(h.close)}</td><td class="num ${cls(h.unreal)}">${pct(h.unreal)}</td><td class="num">${h.held_days}/${h.max_days}일</td>
+    <td class="num">${fmt(h.stop)}</td><td class="num">${fmt(h.target1)}</td><td class="num">${fmt(h.target2)}</td></tr>`).join("")
+    : '<tr><td colspan="11" class="lines">보유 종목 없음</td></tr>';
+  $("#bookLog tbody").innerHTML = b.events.slice().reverse().map((e) => `<tr><td>${ymd(e.day)}</td><td><span class="pill ${e.kind === "매수" ? "core" : ""}">${e.kind}</span></td><td><b>${esc(e.name)}</b></td><td>${esc(e.tech)}</td>
+    <td class="num">${fmt(e.entry)}</td><td class="num">${w1(e.weight)}</td><td class="num">${fmt(e.cost)}</td><td class="num ${cls(e.ret)}">${e.kind === "매도" ? pct(e.ret) : "-"}</td>
+    <td class="num ${cls(e.pnl)}">${e.pnl == null ? "-" : fmt(e.pnl)}</td><td class="lines">${esc(e.reason || "")}</td></tr>`).join("");
+}
+$$(".tab")[1].addEventListener("click", loadBook);
 
 loadWatch();

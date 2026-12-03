@@ -13,6 +13,7 @@
     <div class="brand"><span class="brand-mark">종산</span><span><strong>매매 보드</strong><small>LOCAL · 시장중심주 사이클</small></span></div>
     <nav class="tabs">
       <button class="tab active" data-tab="watch">오늘의 후보군</button>
+      <button class="tab" data-tab="book">모의 계좌</button>
       <button class="tab" data-tab="journal">종목 매매일지</button>
       <button class="tab" data-tab="hall">명예의 전당</button>
       <button class="tab" data-tab="methods">매매법</button>
@@ -43,7 +44,7 @@
       <div class="table-wrap">
         <table class="grid" id="watchTable">
           <thead><tr>
-            <th class="num" title="후보군 등급 → 20일 중 최고 이브닝 등급 → 500억 셋업 → 기법(SR·K5-2·K3·무한종베·K1+) 순">순번</th><th>종목</th><th>등급(20일 중 최고)</th><th>셋업</th><th>사이클 단계</th><th>다음 거래일 할 일</th><th>지정가</th><th class="num">종가</th><th class="num">등락</th><th class="num">거래대금</th>
+            <th class="num" title="지정가는 종가에 가까운 선 먼저, 종가판단(무한종베·K1+)은 그 뒤">순번</th><th>종목</th><th>등급(20일 중 최고)</th><th>셋업</th><th>사이클 단계</th><th>다음 거래일 할 일</th><th>지정가</th><th class="num" title="계좌 평가자산 대비 매수 비중(최대 5종목 기준)">매수 비중</th><th class="num">종가</th><th class="num">등락</th><th class="num">거래대금</th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -52,6 +53,21 @@
         <div class="empty">왼쪽에서 종목을 고르면 차트와 주문선이 나와요.</div>
       </aside>
     </div>
+  </section>
+
+  <!-- 탭: 모의 계좌 -->
+  <section id="tab-book" class="tab-page" hidden>
+    <div class="toolbar"><div><b>모의 계좌</b> <span class="note" style="margin-left:8px" id="bookInfo"></span></div></div>
+    <div class="metrics" id="bookMetrics"></div>
+    <div class="card"><div class="card-head"><h3 id="bookTodayHead">오늘 매수 · 매도</h3></div><div class="table-wrap"><table class="grid" id="bookToday"><thead><tr>
+      <th>구분</th><th>종목</th><th>기법</th><th class="num">매수가</th><th class="num">비중</th><th class="num">금액</th><th class="num">수익</th><th>사유</th>
+    </tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><div class="card-head"><h3>보유 중</h3></div><div class="table-wrap"><table class="grid" id="bookHold"><thead><tr>
+      <th>종목</th><th>기법</th><th>매수일</th><th class="num">매수가</th><th class="num">비중</th><th class="num">종가</th><th class="num">평가 수익</th><th class="num">보유일</th><th class="num">손절선</th><th class="num">1차 목표</th><th class="num">2차 목표</th>
+    </tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><div class="card-head"><h3>매매 기록</h3></div><div class="table-wrap"><table class="grid" id="bookLog"><thead><tr>
+      <th>날짜</th><th>구분</th><th>종목</th><th>기법</th><th class="num">매수가</th><th class="num">비중</th><th class="num">금액</th><th class="num">수익</th><th class="num">손익</th><th>사유</th>
+    </tr></thead><tbody></tbody></table></div></div>
   </section>
 
   <!-- 탭 2: 매매일지 -->
