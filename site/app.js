@@ -26,6 +26,7 @@ async function staticApi(path) {
   }
   if (p === "hall") return getJSON("./data/hall.json");
   if (p === "book") return getJSON("./data/book.json");
+  if (p === "tchart") return getJSON(`./data/tchart/${q.code}.json`);
   if (p === "methods") return getJSON("./data/methods.json");
   if (p === "suggest") {
     const k = (q.q || "").replace(/\s/g, "").toLowerCase();
@@ -378,9 +379,57 @@ async function loadBook() {
     <td class="num">${w1(h.weight)}</td><td class="num">${fmt(h.close)}</td><td class="num ${cls(h.unreal)}">${pct(h.unreal)}</td><td class="num">${h.held_days}/${h.max_days}일</td>
     <td class="num">${fmt(h.stop)}</td><td class="num">${fmt(h.target1)}</td><td class="num">${fmt(h.target2)}</td></tr>`).join("")
     : '<tr><td colspan="11" class="lines">보유 종목 없음</td></tr>';
-  $("#bookLog tbody").innerHTML = b.events.slice().reverse().map((e) => `<tr><td>${ymd(e.day)}</td><td><span class="pill ${e.kind === "매수" ? "core" : ""}">${e.kind}</span></td><td><b>${esc(e.name)}</b></td><td>${esc(e.tech)}</td>
-    <td class="num">${fmt(e.entry)}</td><td class="num">${w1(e.weight)}</td><td class="num">${fmt(e.cost)}</td><td class="num ${cls(e.ret)}">${e.kind === "매도" ? pct(e.ret) : "-"}</td>
-    <td class="num ${cls(e.pnl)}">${e.pnl == null ? "-" : fmt(e.pnl)}</td><td class="lines">${esc(e.reason || "")}</td></tr>`).join("");
+  const L = b.log || [];
+  $("#bMonth").innerHTML = '<option value="">전체</option>' + [...new Set(L.map((t) => t.buy.slice(0, 6)))].sort().reverse().map((m) => `<option value="${m}">${m.slice(0, 4)}-${m.slice(4)}</option>`).join("");
+  $("#bTech").innerHTML = '<option value="">전체</option>' + [...new Set(L.map((t) => t.tech))].sort().map((t) => `<option>${esc(t)}</option>`).join("");
+  renderBookLog();
+}
+const manw = (v) => (v == null || isNaN(v) ? "-" : (v >= 0 ? "+" : "") + fmt(v / 1e4) + "만");
+let BROWS = [];
+function renderBookLog() {
+  const L = (BOOK && BOOK.log) || [];
+  const sr = $("#bSrc").value, m = $("#bMonth").value, te = $("#bTech").value, r = $("#bRes").value, th = $("#bTh").value, q = $("#bSearch").value.trim();
+  BROWS = L.filter((t) => (!sr || t.src === sr) && (!m || t.buy.startsWith(m)) && (!te || t.tech === te) && (!r || (r === "w" ? t.pnl > 0 : t.pnl <= 0)) && (!th || t.th === th) && (!q || (t.name + t.code).includes(q)));
+  const pnl = BROWS.reduce((a, t) => a + t.pnl, 0), inv = BROWS.reduce((a, t) => a + t.cost, 0), win = BROWS.filter((t) => t.pnl > 0).length;
+  const avg = BROWS.length ? BROWS.reduce((a, t) => a + t.ret, 0) / BROWS.length : null, worst = BROWS.length ? Math.min(...BROWS.map((t) => t.ret)) : null;
+  $("#bInfo").textContent = `${BROWS.length}건 표시`;
+  $("#bLogMetrics").innerHTML = [["건수", `${BROWS.length}건`, ""], ["승률", BROWS.length ? `${(win / BROWS.length * 100).toFixed(0)}%` : "-", ""], ["손익", manw(pnl), cls(pnl)],
+    ["건당 평균", pct(avg), cls(avg)], ["투입금 대비", inv ? pct(pnl / inv) : "-", cls(pnl)], ["한 건 최악", pct(worst), cls(worst)]]
+    .map(([k, v, c]) => `<div class="metric"><div class="t">${k}</div><div class="v ${c}">${v}</div></div>`).join("");
+  let last = "";
+  $("#bookLog tbody").innerHTML = BROWS.map((t, i) => {
+    const mm = t.buy.slice(0, 6), head = !m && mm !== last ? `<tr class="ghead"><td colspan="13">${mm.slice(0, 4)}년 ${+mm.slice(4)}월</td></tr>` : ""; last = mm;
+    return head + `<tr class="row" data-i="${i}"><td>${ymd(t.buy)}</td><td><b>${esc(t.name)}</b></td><td><b>${esc(t.tech)}</b></td>
+      <td>${t.grade ? `<span class="pill ${t.grade === "핵심" ? "core" : ""}">${esc(t.grade)}</span>` : ""} <span class="lines">${esc(t.tier)}</span>${t.leader ? ' <span class="pill k500">대장</span>' : ""}</td>
+      <td>${t.kind ? `<span class="pill ${t.kind === "500억" ? "k500" : "k150"}">${esc(t.kind)}</span>` : ""}</td><td class="lines">${esc(t.th)}</td>
+      <td class="num">${w1(t.weight)}</td><td class="num">${fmt(t.entry)}</td><td>${t.sell ? ymd(t.sell) : ""} ${fmt(t.exit_px)}</td>
+      <td class="lines">${esc(t.reason)}${t.src === "모의 계좌" ? ' <span class="pill core">모의 계좌</span>' : ""}</td>
+      <td class="num">${fmt(t.cost / 1e4)}만</td><td class="num ${cls(t.ret)}"><b>${pct(t.ret)}</b></td><td class="num ${cls(t.pnl)}">${manw(t.pnl)}</td></tr>`;
+  }).join("") || '<tr><td colspan="13" class="lines">해당 거래 없음</td></tr>';
+  $$("#bookLog tr.row").forEach((r) => r.addEventListener("click", () => { $$("#bookLog tr.sel").forEach((x) => x.classList.remove("sel")); r.classList.add("sel"); showBookTrade(BROWS[+r.dataset.i]); }));
+}
+["#bSrc", "#bMonth", "#bTech", "#bRes", "#bTh"].forEach((s) => $(s).addEventListener("change", renderBookLog));
+$("#bSearch").addEventListener("input", renderBookLog);
+const isoD = (d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+async function showBookTrade(t) {
+  $("#bSide").innerHTML = `<h3>${esc(t.name)} <span class="lines">${t.code}</span></h3>
+    <div class="sub">${esc(t.src)} · ${esc(t.tech)}${t.grade ? " · " + esc(t.grade) : ""}${t.tier ? " · 20일 최고 " + esc(t.tier) : ""}${t.kind ? " · " + esc(t.kind) + " 셋업" : ""} · 테마 ${esc(t.th || "-")}${t.zone ? " · 전날 " + esc(t.zone) : ""}</div>
+    <div id="bChart" class="chart"></div>
+    <div class="order"><span class="k">매수</span><span>${ymd(t.buy)} · 비중 ${w1(t.weight)}${t.order ? " · " + esc(t.order) : ""}</span><b>${fmt(t.entry)}</b>
+    <span class="k">매도</span><span>${t.sell ? ymd(t.sell) + " · " : ""}${esc(t.reason)}</span><b>${fmt(t.exit_px)}</b>
+    <span class="k">결과</span><span>투입 ${fmt(t.cost)}원</span><b class="${cls(t.pnl)}">${pct(t.ret)} · ${manw(t.pnl)}</b></div>
+    <div style="margin-top:10px"><button class="ghost" id="bToJ">이 종목 매매일지 보기 ↗</button></div>`;
+  $("#bToJ").onclick = () => { $("#jStock").value = t.name; $$(".tab")[2].click(); runJournal(); };
+  try {
+    const ch = await api(`/api/tchart?code=${t.code}`);
+    const rows = ch.bars.rows, i0 = rows.findIndex((r) => r[0] >= isoD(t.buy)), i1 = t.sell ? rows.findIndex((r) => r[0] >= isoD(t.sell)) : -1;
+    const bars = { ...ch.bars, rows: rows.slice(Math.max(0, i0 - 60), Math.min(rows.length, (i1 < 0 ? rows.length : i1) + 15)) };
+    const marks = [{ date: isoD(t.buy), type: "buy", price: t.entry, label: t.tech }];
+    if (t.sell) marks.push({ date: isoD(t.sell), type: "sell", price: t.exit_px });
+    const hl = [{ y: t.entry, label: "매수", color: "#ff5d64" }];
+    if (t.exit_px) hl.push({ y: t.exit_px, label: "매도", color: "#4f9bff", dash: true });
+    drawChart($("#bChart"), bars, { lines: ["ma3", "ma15", "ma20", "env_u", "env_l", "ich120"], marks, hlines: hl, mdDays: new Set(ch.md_days) });
+  } catch (e) { $("#bChart").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
 $$(".tab")[1].addEventListener("click", loadBook);
 

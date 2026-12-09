@@ -44,7 +44,7 @@
       <div class="table-wrap">
         <table class="grid" id="watchTable">
           <thead><tr>
-            <th class="num" title="지정가는 종가에 가까운 선 먼저, 종가판단(무한종베·K1+)은 그 뒤">순번</th><th>종목</th><th>등급(20일 중 최고)</th><th>셋업</th><th>사이클 단계</th><th>다음 거래일 할 일</th><th>지정가</th><th class="num" title="계좌 평가자산 대비 매수 비중(최대 5종목 기준)">매수 비중</th><th class="num">종가</th><th class="num">등락</th><th class="num">거래대금</th>
+            <th class="num" title="지정가는 종가에 가까운 선 먼저, 종가판단(무한종베·K1)은 그 뒤">순번</th><th>종목</th><th>등급(20일 중 최고)</th><th>셋업</th><th>사이클 단계</th><th>다음 거래일 할 일</th><th>지정가</th><th class="num" title="계좌 평가자산 대비 매수 비중(최대 5종목 기준)">매수 비중</th><th class="num">종가</th><th class="num">등락</th><th class="num">거래대금</th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -65,9 +65,26 @@
     <div class="card"><div class="card-head"><h3>보유 중</h3></div><div class="table-wrap"><table class="grid" id="bookHold"><thead><tr>
       <th>종목</th><th>기법</th><th>매수일</th><th class="num">매수가</th><th class="num">비중</th><th class="num">종가</th><th class="num">평가 수익</th><th class="num">보유일</th><th class="num">손절선</th><th class="num">1차 목표</th><th class="num">2차 목표</th>
     </tr></thead><tbody></tbody></table></div></div>
-    <div class="card"><div class="card-head"><h3>매매 기록</h3></div><div class="table-wrap"><table class="grid" id="bookLog"><thead><tr>
-      <th>날짜</th><th>구분</th><th>종목</th><th>기법</th><th class="num">매수가</th><th class="num">비중</th><th class="num">금액</th><th class="num">수익</th><th class="num">손익</th><th>사유</th>
-    </tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><div class="card-head"><h3>모의 계좌 매매일지</h3><span class="lines">모의 계좌 시작 전은 실전형 공격안 백테스트(5,000만 시작·복리) 매매, 시작 뒤는 모의 계좌 매매 · 한 줄 = 한 거래 · 행을 누르면 오른쪽에 차트</span></div>
+      <div class="toolbar">
+        <label class="field"><span>출처</span><select id="bSrc"><option value="">전체</option><option>백테스트</option><option>모의 계좌</option></select></label>
+        <label class="field"><span>매수 월</span><select id="bMonth"></select></label>
+        <label class="field"><span>기법</span><select id="bTech"></select></label>
+        <label class="field"><span>결과</span><select id="bRes"><option value="">전체</option><option value="w">수익</option><option value="l">손실</option></select></label>
+        <label class="field"><span>테마 강도</span><select id="bTh"><option value="">전체</option><option>폭발</option><option>강함</option><option>보통</option><option>테마 없음</option></select></label>
+        <label class="field"><span>검색</span><input id="bSearch" placeholder="종목" /></label>
+        <div class="note" id="bInfo"></div>
+      </div>
+      <div class="metrics" id="bLogMetrics"></div>
+      <div class="watch-layout">
+        <div class="table-wrap" style="max-height:78vh">
+          <table class="grid" id="bookLog"><thead><tr>
+            <th>매수일</th><th>종목</th><th>기법</th><th>강도</th><th>셋업</th><th>테마 강도</th><th class="num">비중</th><th class="num">매수가</th><th>매도</th><th>사유</th><th class="num">투입</th><th class="num">수익률</th><th class="num">손익</th>
+          </tr></thead><tbody></tbody></table>
+        </div>
+        <aside class="side" id="bSide"><div class="empty">왼쪽에서 거래를 고르면 차트에 매수·매도 자리가 나와요.</div></aside>
+      </div>
+    </div>
   </section>
 
   <!-- 탭 2: 매매일지 -->
